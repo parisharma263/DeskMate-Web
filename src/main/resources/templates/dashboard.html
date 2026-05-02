@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeskMate - Dashboard</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .dashboard-header {
+            margin-bottom: 2.5rem;
+        }
+        
+        .dashboard-header h1 {
+            color: var(--text-color);
+            font-size: 1.875rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 3.5rem;
+        }
+
+        .summary-card {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 2.5rem 2rem;
+            background-color: var(--card-bg);
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow-sm);
+            border: 1px solid var(--border-color);
+            transition: var(--transition);
+            backdrop-filter: blur(10px);
+        }
+        
+        .summary-card:hover {
+            box-shadow: var(--shadow-md);
+        }
+
+        .summary-value {
+            font-size: 3rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 0.25rem;
+            line-height: 1.2;
+        }
+
+        .summary-label {
+            font-size: 0.875rem;
+            color: var(--text-light);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-weight: 600;
+        }
+        
+        .summary-card.danger .summary-value {
+            color: var(--danger-color);
+        }
+
+        .section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .section-header h2 {
+            font-size: 1.25rem;
+            font-weight: 600;
+        }
+
+        .content-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 2rem;
+            margin-bottom: 3rem;
+        }
+
+        .list-card {
+            cursor: pointer;
+            margin-bottom: 1rem;
+        }
+
+        .list-card p {
+            color: var(--text-light);
+            font-size: 0.875rem;
+            margin-top: 0.25rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        
+        .empty-state {
+            color: var(--text-light);
+            font-style: italic;
+            padding: 2rem 1rem;
+            background: rgba(255, 255, 255, 0.02);
+            border-radius: var(--border-radius);
+            border: 1px dashed rgba(255, 255, 255, 0.1);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        
+        <!-- Sidebar -->
+        <button class="menu-toggle" id="menu-toggle">☰</button>
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">DeskMate</div>
+            
+            <a href="/dashboard" class="nav-link active">Dashboard</a>
+            <a href="/boards" class="nav-link">Boards</a>
+            <a href="/notes" class="nav-link">Notes</a>
+            <a href="/todos" class="nav-link">Todos</a>
+            
+            <div style="margin-top: auto; padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.1); margin-top: 2rem;">
+                <button id="logout-btn" class="btn btn-ghost" style="width: 100%; justify-content: flex-start; color: #f87171;">
+                    ← Logout
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="dashboard-header">
+                <h1>Overview</h1>
+                <p style="color: var(--text-light);">Welcome to your workspace.</p>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="summary-grid">
+                <div class="summary-card">
+                    <div class="summary-value" id="val-boards">-</div>
+                    <div class="summary-label">Total Boards</div>
+                </div>
+                <div class="summary-card">
+                    <div class="summary-value" id="val-notes">-</div>
+                    <div class="summary-label">Total Notes</div>
+                </div>
+                <div class="summary-card">
+                    <div class="summary-value" id="val-pending">-</div>
+                    <div class="summary-label">Pending Todos</div>
+                </div>
+                <div class="summary-card danger">
+                    <div class="summary-value" id="val-overdue">-</div>
+                    <div class="summary-label">Overdue Todos</div>
+                </div>
+            </div>
+
+            <div class="content-grid">
+                <!-- Recent Boards -->
+                <div>
+                    <div class="section-header">
+                        <h2>Recent Boards</h2>
+                    </div>
+                    <div id="boards-container">
+                        <div class="spinner" style="margin: 2rem auto;"></div>
+                    </div>
+                </div>
+
+                <!-- Recent Notes -->
+                <div>
+                    <div class="section-header">
+                        <h2>Recent Notes</h2>
+                    </div>
+                    <div id="notes-container">
+                        <div class="spinner" style="margin: 2rem auto;"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Error Toast container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script>
+        // 1. Initial Security Check
+        const token = localStorage.getItem('jwt_token');
+        if (!token) {
+            window.location.href = '/auth'; // Redirect unauthenticated users immediately
+        }
+
+        // 2. Global Fetch Wrapper
+        // This helper function automatically injects the Bearer token into EVERY request
+        // and handles 401/403 unauthenticated errors by logging the user out.
+        async function fetchWithAuth(url, options = {}) {
+            const headers = {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+                ...(options.headers || {})
+            };
+
+            const response = await fetch(url, { ...options, headers });
+            
+            // If the token expired or was manually deleted on the backend
+            if (response.status === 401 || response.status === 403) {
+                localStorage.removeItem('jwt_token');
+                window.location.href = '/auth';
+                throw new Error('Unauthorized');
+            }
+
+            return response;
+        }
+
+        // 3. UI Helpers
+        function showToast(message, type = 'error') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.animation = 'slideInUp 0.3s ease-out reverse forwards';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return '';
+            const date = new Date(dateString);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        // 4. Mobile Layout Event Listeners
+        document.getElementById('menu-toggle').addEventListener('click', () => {
+            document.getElementById('sidebar').classList.toggle('open');
+        });
+
+        // 5. Secure Logout
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            localStorage.removeItem('jwt_token'); // Clear credentials
+            window.location.href = '/auth';       // Boot back to auth page
+        });
+
+        // 6. Data Initialization
+        async function loadDashboardData() {
+            try {
+                // A. Load Summary Analytics
+                const summaryRes = await fetchWithAuth('/api/dashboard/summary');
+                const summary = await summaryRes.json();
+                
+                document.getElementById('val-boards').textContent = summary.totalBoards;
+                document.getElementById('val-notes').textContent = summary.totalNotes;
+                document.getElementById('val-pending').textContent = summary.pendingTodos;
+                document.getElementById('val-overdue').textContent = summary.overdueTodos;
+
+                // B. Load Recent Boards
+                const boardsRes = await fetchWithAuth('/api/boards');
+                const boards = await boardsRes.json();
+                renderBoards(boards.slice(0, 3)); // Only display the 3 most recent
+
+                // C. Load Recent Notes
+                const notesRes = await fetchWithAuth('/api/notes');
+                const notes = await notesRes.json();
+                renderNotes(notes.slice(0, 3)); // Only display the 3 most recent
+
+            } catch (error) {
+                if (error.message !== 'Unauthorized') {
+                    showToast('Failed to load dashboard data. Is the backend running?');
+                }
+            }
+        }
+
+        // 7. Component Renderers
+        function renderBoards(boards) {
+            const container = document.getElementById('boards-container');
+            container.innerHTML = '';
+
+            if (boards.length === 0) {
+                container.innerHTML = '<div class="empty-state">No boards created yet.</div>';
+                return;
+            }
+
+            boards.forEach(board => {
+                const card = document.createElement('div');
+                card.className = 'card list-card hoverable';
+                card.onclick = () => window.location.href = `/boards?id=${board.id}`;
+                
+                card.innerHTML = `
+                    <div class="card-title">${board.title}</div>
+                    <p>Created: ${formatDate(board.createdAt)}</p>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function renderNotes(notes) {
+            const container = document.getElementById('notes-container');
+            container.innerHTML = '';
+
+            if (notes.length === 0) {
+                container.innerHTML = '<div class="empty-state">No notes created yet.</div>';
+                return;
+            }
+
+            notes.forEach(note => {
+                const card = document.createElement('div');
+                card.className = 'card list-card hoverable';
+                if (note.isPinned) {
+                    // Visually distinguish pinned notes
+                    card.style.borderLeft = '4px solid var(--accent-color)';
+                }
+                card.onclick = () => window.location.href = `/notes?id=${note.id}`;
+                
+                let previewContent = note.content || '';
+                previewContent = previewContent.replace(/<[^>]*>?/gm, ''); // Strip potential HTML tags
+
+                card.innerHTML = `
+                    <div class="card-title">${note.isPinned ? '📌 ' : ''}${note.title}</div>
+                    <p>${previewContent || 'Empty note...'}</p>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        // 8. Boot Sequence
+        loadDashboardData();
+    </script>
+</body>
+</html>

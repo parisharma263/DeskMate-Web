@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeskMate - Authentication</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: var(--secondary-color);
+        }
+        .auth-container {
+            width: 100%;
+            max-width: 400px;
+            padding: 2.5rem 2rem;
+            background-color: var(--card-bg);
+            border-radius: var(--border-radius);
+            box-shadow: var(--shadow-lg);
+        }
+        .auth-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+        .auth-header h1 {
+            color: var(--primary-color);
+            margin-bottom: 0.5rem;
+            font-weight: 700;
+        }
+        .auth-header p {
+            color: var(--text-light);
+            font-size: 0.875rem;
+        }
+        .toggle-link {
+            text-align: center;
+            margin-top: 1.5rem;
+            font-size: 0.875rem;
+        }
+        .toggle-link a {
+            cursor: pointer;
+            font-weight: 500;
+            color: var(--primary-color);
+            transition: var(--transition);
+        }
+        .toggle-link a:hover {
+            color: var(--primary-hover);
+            text-decoration: underline;
+        }
+        .hidden {
+            display: none;
+        }
+        #error-msg {
+            color: var(--danger-color);
+            background-color: rgba(216, 90, 48, 0.1);
+            padding: 0.75rem;
+            border-radius: var(--border-radius);
+            font-size: 0.875rem;
+            margin-bottom: 1.25rem;
+            text-align: center;
+            display: none;
+        }
+        .btn-full {
+            width: 100%;
+            padding: 0.75rem;
+            font-size: 1rem;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="auth-container">
+        <div class="auth-header">
+            <h1>DeskMate</h1>
+            <p id="auth-subtitle">Sign in to your account</p>
+        </div>
+
+        <div id="error-msg"></div>
+
+        <!-- Login Form -->
+        <form id="login-form">
+            <div class="form-group">
+                <label class="form-label" for="login-email">Email Address</label>
+                <input type="email" id="login-email" class="form-control" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="login-password">Password</label>
+                <input type="password" id="login-password" class="form-control" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Login</button>
+        </form>
+
+        <!-- Register Form -->
+        <form id="register-form" class="hidden">
+            <div class="form-group">
+                <label class="form-label" for="reg-name">Full Name</label>
+                <input type="text" id="reg-name" class="form-control" required placeholder="Jane Doe">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="reg-email">Email Address</label>
+                <input type="email" id="reg-email" class="form-control" required placeholder="you@example.com">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="reg-password">Password</label>
+                <input type="password" id="reg-password" class="form-control" required placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">Register</button>
+        </form>
+
+        <div class="toggle-link">
+            <a id="toggle-btn">Don't have an account? Register</a>
+        </div>
+    </div>
+
+    <script>
+        const loginForm = document.getElementById('login-form');
+        const registerForm = document.getElementById('register-form');
+        const toggleBtn = document.getElementById('toggle-btn');
+        const subtitle = document.getElementById('auth-subtitle');
+        const errorMsg = document.getElementById('error-msg');
+        
+        let isLoginView = true;
+
+        // Toggle UI logic
+        toggleBtn.addEventListener('click', () => {
+            isLoginView = !isLoginView;
+            errorMsg.style.display = 'none';
+            
+            if (isLoginView) {
+                loginForm.classList.remove('hidden');
+                registerForm.classList.add('hidden');
+                toggleBtn.textContent = "Don't have an account? Register";
+                subtitle.textContent = "Sign in to your account";
+            } else {
+                loginForm.classList.add('hidden');
+                registerForm.classList.remove('hidden');
+                toggleBtn.textContent = "Already have an account? Login";
+                subtitle.textContent = "Create a new account";
+            }
+        });
+
+        // Display Error Function
+        function showError(message) {
+            errorMsg.textContent = message;
+            errorMsg.style.display = 'block';
+        }
+
+        // Generic wrapper for authentication endpoints
+        async function handleAuth(url, payload) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    showError(data.message || 'Authentication failed. Please verify your credentials.');
+                    return false;
+                }
+
+                // If response contains a token, store it
+                if (data.token) {
+                    localStorage.setItem('jwt_token', data.token);
+                }
+
+                return true; 
+            } catch (err) {
+                showError('Network error. Please make sure the backend server is running.');
+                return false;
+            }
+        }
+
+        // Login Handler
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorMsg.style.display = 'none';
+            
+            const email = document.getElementById('login-email').value;
+            const password = document.getElementById('login-password').value;
+
+            const btn = e.target.querySelector('button');
+            btn.textContent = "Logging in...";
+            btn.disabled = true;
+
+            const success = await handleAuth('/api/auth/login', { email, password });
+            if (success) {
+                window.location.href = '/dashboard';
+            } else {
+                btn.textContent = "Login";
+                btn.disabled = false;
+            }
+        });
+
+        // Register Handler
+        registerForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            errorMsg.style.display = 'none';
+            
+            const name = document.getElementById('reg-name').value;
+            const email = document.getElementById('reg-email').value;
+            const password = document.getElementById('reg-password').value;
+
+            const btn = e.target.querySelector('button');
+            btn.textContent = "Registering...";
+            btn.disabled = true;
+
+            // Step 1: Register User
+            const registered = await handleAuth('/api/auth/register', { name, email, password });
+            
+            if (registered) {
+                // Step 2: Auto-login to generate JWT Token
+                const loggedIn = await handleAuth('/api/auth/login', { email, password });
+                if (loggedIn) {
+                    window.location.href = '/dashboard';
+                }
+            } else {
+                btn.textContent = "Register";
+                btn.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

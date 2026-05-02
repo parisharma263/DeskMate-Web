@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeskMate - Boards</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <style>
+        .boards-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 2.5rem;
+        }
+
+        .boards-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.5rem;
+        }
+
+        .board-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 180px;
+        }
+
+        .board-card-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.5rem;
+            margin-top: 1.5rem;
+            border-top: 1px solid var(--border-color);
+            padding-top: 1rem;
+        }
+        
+        .empty-state {
+            grid-column: 1 / -1;
+            text-align: center;
+            padding: 4rem;
+            background: rgba(0,0,0,0.01);
+            border: 1px dashed var(--border-color);
+            border-radius: var(--border-radius);
+            color: var(--text-light);
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        
+        <!-- Sidebar -->
+        <button class="menu-toggle" id="menu-toggle">☰</button>
+        <div class="sidebar" id="sidebar">
+            <div class="sidebar-header">DeskMate</div>
+            
+            <a href="/dashboard" class="nav-link">Dashboard</a>
+            <a href="/boards" class="nav-link active">Boards</a>
+            <a href="/notes" class="nav-link">Notes</a>
+            <a href="/todos" class="nav-link">Todos</a>
+            
+            <div style="margin-top: auto; padding-top: 2rem; border-top: 1px solid rgba(255,255,255,0.1); margin-top: 2rem;">
+                <button id="logout-btn" class="btn btn-ghost" style="width: 100%; justify-content: flex-start; color: #f87171;">
+                    ← Logout
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="boards-header">
+                <div>
+                    <h1 style="color: var(--text-color);">My Boards</h1>
+                    <p style="color: var(--text-light);">Manage your kanban workspaces.</p>
+                </div>
+                <button class="btn btn-primary" id="btn-create-modal">+ Create Board</button>
+            </div>
+
+            <!-- Boards Grid -->
+            <div class="boards-grid" id="boards-grid">
+                <!-- Loading state -->
+                <div class="spinner" style="margin: 2rem auto; grid-column: 1 / -1;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Board Modal -->
+    <div class="modal-overlay" id="create-modal">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-title">Create New Board</div>
+                <button class="modal-close" id="close-modal">&times;</button>
+            </div>
+            <form id="create-board-form">
+                <div class="form-group">
+                    <label class="form-label" for="board-title">Board Title</label>
+                    <input type="text" id="board-title" class="form-control" required autocomplete="off" placeholder="e.g. Marketing Campaign">
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 1rem; margin-top: 2rem;">
+                    <button type="button" class="btn btn-ghost" id="cancel-modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" id="submit-board">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Error Toast container -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script>
+        // 1. Initial Security Check
+        const token = localStorage.getItem('jwt_token');
+        if (!token) {
+            window.location.href = '/auth';
+        }
+
+        // 2. Global Fetch Wrapper
+        async function fetchWithAuth(url, options = {}) {
+            const headers = {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json',
+                ...(options.headers || {})
+            };
+
+            const response = await fetch(url, { ...options, headers });
+            
+            if (response.status === 401 || response.status === 403) {
+                localStorage.removeItem('jwt_token');
+                window.location.href = '/auth';
+                throw new Error('Unauthorized');
+            }
+
+            return response;
+        }
+
+        // 3. UI Helpers
+        function showToast(message, type = 'error') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.style.animation = 'slideInUp 0.3s ease-out reverse forwards';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function formatDate(dateString) {
+            if (!dateString) return '';
+            const date = new Date(dateString);
+            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        }
+
+        // 4. Mobile Layout Event Listeners
+        document.getElementById('menu-toggle').addEventListener('click', () => {
+            document.getElementById('sidebar').classList.toggle('open');
+        });
+
+        document.getElementById('logout-btn').addEventListener('click', () => {
+            localStorage.removeItem('jwt_token');
+            window.location.href = '/auth';
+        });
+
+        // 5. Modal Logic
+        const createModal = document.getElementById('create-modal');
+        const openModalBtn = document.getElementById('btn-create-modal');
+        const closeModalBtn = document.getElementById('close-modal');
+        const cancelModalBtn = document.getElementById('cancel-modal');
+        const boardTitleInput = document.getElementById('board-title');
+
+        openModalBtn.addEventListener('click', () => {
+            boardTitleInput.value = '';
+            createModal.classList.add('active');
+            boardTitleInput.focus();
+        });
+
+        const closeModal = () => createModal.classList.remove('active');
+        closeModalBtn.addEventListener('click', closeModal);
+        cancelModalBtn.addEventListener('click', closeModal);
+        
+        // Close on clicking outside the modal box
+        createModal.addEventListener('click', (e) => {
+            if (e.target === createModal) closeModal();
+        });
+
+        // 6. Data Fetching
+        async function loadBoards() {
+            try {
+                const res = await fetchWithAuth('/api/boards');
+                const boards = await res.json();
+                renderBoards(boards);
+            } catch (error) {
+                if (error.message !== 'Unauthorized') {
+                    showToast('Failed to load boards.');
+                }
+            }
+        }
+
+        function renderBoards(boards) {
+            const grid = document.getElementById('boards-grid');
+            grid.innerHTML = '';
+
+            if (boards.length === 0) {
+                grid.innerHTML = `
+                    <div class="empty-state">
+                        <h2 style="margin-bottom: 0.5rem; color: var(--text-color);">No boards found</h2>
+                        <p>Click "+ Create Board" to get started.</p>
+                    </div>`;
+                return;
+            }
+
+            boards.forEach(board => {
+                const card = document.createElement('div');
+                card.className = 'card board-card hoverable';
+                
+                // Safe escape title for the onclick handler
+                const safeTitle = board.title.replace(/'/g, "\\'").replace(/"/g, "&quot;");
+                
+                card.innerHTML = `
+                    <div>
+                        <div class="card-title">${board.title}</div>
+                        <p style="color: var(--text-light); font-size: 0.875rem;">
+                            Created on ${formatDate(board.createdAt)}
+                        </p>
+                    </div>
+                    <div class="board-card-actions">
+                        <button class="btn btn-ghost" onclick="deleteBoard(${board.id}, '${safeTitle}')" style="color: var(--danger-color);">Delete</button>
+                        <button class="btn btn-primary" onclick="window.location.href='/board?id=${board.id}'">Open Board</button>
+                    </div>
+                `;
+                grid.appendChild(card);
+            });
+        }
+
+        // 7. Create Board Action
+        document.getElementById('create-board-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const title = boardTitleInput.value.trim();
+            const submitBtn = document.getElementById('submit-board');
+            
+            if (!title) return;
+
+            submitBtn.textContent = 'Creating...';
+            submitBtn.disabled = true;
+
+            try {
+                const res = await fetchWithAuth('/api/boards', {
+                    method: 'POST',
+                    body: JSON.stringify({ title })
+                });
+
+                if (res.ok) {
+                    closeModal();
+                    showToast('Board created successfully!', 'success');
+                    loadBoards(); // Refresh grid
+                } else {
+                    const error = await res.json();
+                    showToast(error.message || 'Failed to create board');
+                }
+            } catch (err) {
+                showToast('Network error');
+            } finally {
+                submitBtn.textContent = 'Create';
+                submitBtn.disabled = false;
+            }
+        });
+
+        // 8. Delete Board Action
+        // Must be attached to window since it's called inline via string literal HTML
+        window.deleteBoard = async function(id, title) {
+            if (confirm(`Are you sure you want to delete "${title}"? This cannot be undone.`)) {
+                try {
+                    const res = await fetchWithAuth(`/api/boards/${id}`, {
+                        method: 'DELETE'
+                    });
+
+                    if (res.ok) {
+                        showToast('Board deleted successfully!', 'success');
+                        loadBoards(); // Refresh grid
+                    } else {
+                        const error = await res.json();
+                        showToast(error.message || 'Failed to delete board');
+                    }
+                } catch (err) {
+                    showToast('Network error');
+                }
+            }
+        };
+
+        // Initialize App
+        loadBoards();
+    </script>
+</body>
+</html>
